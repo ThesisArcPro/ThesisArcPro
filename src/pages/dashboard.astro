@@ -6,8 +6,6 @@ const base = '';
  
 <BaseLayout title="My Orders" description="View your orders on ThesisArcPro">
 
-<script src="https://js.stripe.com/v3/" is:inline></script>
-
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
  
@@ -1646,82 +1644,148 @@ body.dark-mode .s-instr-area{background:#161b27;border-color:rgba(255,255,255,.0
 </div>
  
 <!-- ADD FUNDS MODAL -->
+<style is:global>
+  .af-box { display:flex; max-width:980px; width:95%; max-height:90vh; padding:0; overflow:hidden; background:#0B1220; border:1px solid rgba(197,160,89,0.25); border-radius:18px; box-shadow:0 30px 80px rgba(0,0,0,0.6); }
+  .af-grid { display:grid; grid-template-columns:1.25fr 1fr; width:100%; overflow-y:auto; }
+  .af-left { padding:2.2rem 2.2rem 2rem; }
+  .af-right { padding:2.2rem 2rem; background:linear-gradient(160deg,#141B2D 0%,#0B1220 100%); border-left:1px solid rgba(197,160,89,0.18); display:flex; flex-direction:column; gap:1.1rem; }
+  .af-kicker { font-size:0.7rem; font-weight:700; letter-spacing:0.14em; text-transform:uppercase; color:#C5A059; margin-bottom:0.5rem; }
+  .af-title { font-size:1.6rem; font-weight:800; color:#F4F5F7; margin:0 0 0.4rem; line-height:1.2; }
+  .af-sub { font-size:0.88rem; color:#9CA3AF; line-height:1.6; margin:0 0 1.6rem; }
+  .af-label { display:block; font-size:0.78rem; font-weight:600; color:#C9CDD6; margin-bottom:0.55rem; }
+  .af-amount { display:flex; align-items:center; gap:0.5rem; background:rgba(255,255,255,0.06); border:1px solid transparent; border-radius:8px; padding:0.6rem 0.9rem; margin-bottom:1.2rem; max-width:260px; transition:border-color .2s; }
+  .af-amount:focus-within { border-color:#C5A059; }
+  .af-currency { color:#C5A059; font-size:1.5rem; font-weight:700; }
+  .af-amount input { flex:1; background:none; border:none; outline:none; color:#F4F5F7; font-size:1.5rem; font-weight:700; min-width:0; }
+  .af-usd { font-size:0.72rem; font-weight:700; color:#6B7280; letter-spacing:0.08em; }
+  .af-methods { display:grid; grid-template-columns:1fr 1fr; gap:0.5rem; margin-bottom:1.2rem; max-width:420px; }
+  .af-method { position:relative; display:flex; align-items:center; gap:0.55rem; background:rgba(255,255,255,0.06); border:1px solid transparent; border-radius:8px; padding:0.55rem 0.75rem; cursor:pointer; transition:all .18s; }
+  .af-method:hover { border-color:rgba(255,255,255,0.12); }
+  .af-method:has(input:checked) { border-color:rgba(197,160,89,0.6); background:rgba(197,160,89,0.06); }
+  .af-method input { accent-color:#C5A059; width:16px; height:16px; flex-shrink:0; margin:0; }
+  .af-method-name { display:block; font-size:0.82rem; font-weight:700; color:#F4F5F7; }
+  .af-method-sub { display:block; font-size:0.68rem; color:#6B7280; margin-top:0.1rem; }
+  .af-terms { display:flex; align-items:flex-start; gap:0.6rem; font-size:0.8rem; color:#9CA3AF; line-height:1.55; margin-bottom:1.4rem; cursor:pointer; }
+  .af-terms input { accent-color:#C5A059; margin-top:0.2rem; }
+  .af-terms a { color:#C5A059; text-decoration:none; }
+  .af-terms a:hover { text-decoration:underline; }
+  .af-cta { width:100%; background:#2A2F3A; color:#6B7280; border:none; border-radius:12px; padding:1rem; font-size:0.98rem; font-weight:800; cursor:not-allowed; letter-spacing:0.02em; transition:all .2s; }
+  .af-secure { display:flex; align-items:center; justify-content:center; gap:0.45rem; font-size:0.74rem; color:#6B7280; margin-top:1rem; }
+  .af-trust-title { font-size:1.05rem; font-weight:800; color:#F4F5F7; margin:0; }
+  .af-trust-item { display:flex; gap:0.75rem; align-items:flex-start; }
+  .af-trust-icon { width:34px; height:34px; border-radius:10px; background:rgba(197,160,89,0.12); border:1px solid rgba(197,160,89,0.3); display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+  .af-trust-head { font-size:0.86rem; font-weight:700; color:#E5E7EB; }
+  .af-trust-body { font-size:0.78rem; color:#8A90A0; line-height:1.5; margin-top:0.15rem; }
+  .af-divider { height:1px; background:rgba(255,255,255,0.06); }
+  @media (max-width:760px) {
+    .af-grid { grid-template-columns:1fr; }
+    .af-right { border-left:none; border-top:1px solid rgba(197,160,89,0.18); }
+    .af-left { padding:1.6rem 1.3rem; }
+    .af-methods { grid-template-columns:1fr; }
+  }
+</style>
 <div class="modal" id="addFundsModal">
   <div class="modal-overlay" id="addFundsModalOverlay"></div>
-  <div class="modal-box" style="max-width:900px;width:95%;max-height:88vh;padding:0;overflow:hidden;background:#0E1116;">
-    <button class="modal-close" id="addFundsModalClose" style="color:#5B6270;z-index:210;">✕</button>
-    <div style="display:flex;height:100%;">
-      <!-- LEFT: swaps between amount step and card step -->
-      <div style="flex:1.2;padding:2rem;overflow-y:auto;">
+  <div class="modal-box af-box">
+    <button class="modal-close" id="addFundsModalClose" style="color:#8A90A0;z-index:210;">✕</button>
+    <div class="af-grid">
 
-        <div id="addFundsStep1">
-          <h2 style="font-size:1.4rem;font-weight:700;color:#E7E9EE;margin-bottom:1.5rem;">Add funds to your account</h2>
+      <!-- LEFT: form -->
+      <div class="af-left">
+        <div class="af-kicker">Wallet top-up</div>
+        <h2 class="af-title">Add funds to your wallet</h2>
+        <p class="af-sub">Funds are available to use on your orders as soon as your payment is confirmed.</p>
 
-          <label style="font-size:0.85rem;color:#9CA1AC;display:block;margin-bottom:0.5rem;">Amount in USD (minimum $5.00):</label>
-          <div style="background:#181B22;border:1px solid #23262E;border-radius:10px;padding:0.8rem 1rem;display:flex;align-items:center;gap:0.5rem;margin-bottom:1.5rem;">
-            <span style="color:#9CA1AC;font-size:1.3rem;">$</span>
-            <input type="number" id="addFundsAmount" min="5" step="0.01" placeholder="0.00" style="flex:1;background:none;border:none;outline:none;color:#E7E9EE;font-size:1.3rem;font-weight:700;" />
-          </div>
+        <label class="af-label" for="addFundsAmount">Amount (minimum $5.00)</label>
+        <div class="af-amount">
+          <span class="af-currency">$</span>
+          <input type="number" id="addFundsAmount" min="5" step="0.01" placeholder="0.00" />
+          <span class="af-usd">USD</span>
+        </div>
 
-          <label style="font-size:0.85rem;color:#9CA1AC;display:block;margin-bottom:0.6rem;">Payment method:</label>
-          <div style="background:#181B22;border:1.5px solid #5B8FFF;border-radius:10px;padding:0.85rem 1rem;display:flex;align-items:center;gap:0.7rem;margin-bottom:1.5rem;">
-            <span style="width:16px;height:16px;border-radius:50%;background:#5B8FFF;flex-shrink:0;display:flex;align-items:center;justify-content:center;">
-              <span style="width:6px;height:6px;border-radius:50%;background:#0E1116;"></span>
+        <span class="af-label">Payment method</span>
+        <div class="af-methods">
+          <label class="af-method">
+            <input type="radio" name="addFundsMethod" value="apple_pay" />
+            <span>
+              <span class="af-method-name">Apple Pay</span>
+              <span class="af-method-sub">One-tap checkout</span>
             </span>
-            <span style="color:#E7E9EE;font-weight:600;font-size:0.9rem;flex:1;">Debit / Credit Card</span>
-            <span style="background:#635bff;color:#fff;font-weight:700;font-size:0.72rem;padding:0.25rem 0.5rem;border-radius:4px;">Secure</span>
-          </div>
-
-          <label style="display:flex;align-items:flex-start;gap:0.6rem;margin-bottom:1.5rem;cursor:pointer;">
-            <input type="checkbox" id="addFundsAgree" style="margin-top:0.2rem;" />
-            <span style="font-size:0.8rem;color:#9CA1AC;line-height:1.5;">Yes, I understand and agree to the <a href="/terms" target="_blank" style="color:#5B8FFF;">Terms of Service</a>, including the <a href="/privacy" target="_blank" style="color:#5B8FFF;">Privacy Policy</a> and <a href="/payment-policy" target="_blank" style="color:#5B8FFF;">Payment Policy</a>.</span>
           </label>
-
-          <button id="addFundsProceedBtn" disabled style="width:100%;background:#334155;color:#94a3b8;border:none;border-radius:10px;padding:0.9rem;font-size:0.95rem;font-weight:700;cursor:not-allowed;">Proceed →</button>
+          <label class="af-method">
+            <input type="radio" name="addFundsMethod" value="google_pay" />
+            <span>
+              <span class="af-method-name">Google Pay</span>
+              <span class="af-method-sub">One-tap checkout</span>
+            </span>
+          </label>
+          <label class="af-method">
+            <input type="radio" name="addFundsMethod" value="card" checked />
+            <span>
+              <span class="af-method-name">Debit or credit card</span>
+              <span class="af-method-sub">Visa, Mastercard, Amex</span>
+            </span>
+          </label>
+          <label class="af-method">
+            <input type="radio" name="addFundsMethod" value="bank" />
+            <span>
+              <span class="af-method-name">Bank transfer</span>
+              <span class="af-method-sub">Direct from your bank</span>
+            </span>
+          </label>
         </div>
 
-        <div id="addFundsStep2" style="display:none;">
-          <button id="addFundsBackBtn" style="background:none;border:none;color:#9CA1AC;font-size:0.82rem;cursor:pointer;padding:0;margin-bottom:1rem;display:flex;align-items:center;gap:0.3rem;">← Back</button>
-          <h2 style="font-size:1.3rem;font-weight:700;color:#E7E9EE;margin-bottom:1rem;">Enter your card details</h2>
-          <div id="addFundsAmountSummary" style="background:#181B22;border:1px solid #23262E;border-radius:10px;padding:1rem;margin-bottom:1.2rem;color:#E7E9EE;font-size:0.9rem;"></div>
-          <div style="margin-bottom:1rem;">
-  <label style="font-size:0.8rem;color:#9CA1AC;display:block;margin-bottom:0.4rem;">Credit or debit card number</label>
-  <div id="addFundsCardNumber" style="background:#0E1116;border:1px solid #23262E;border-radius:8px;padding:0.85rem 1rem;margin-bottom:0.9rem;"></div>
-  <div style="display:flex;gap:0.8rem;margin-bottom:0.9rem;">
-    <div style="flex:1;">
-      <label style="font-size:0.8rem;color:#9CA1AC;display:block;margin-bottom:0.4rem;">Expiration date</label>
-      <div id="addFundsCardExpiry" style="background:#0E1116;border:1px solid #23262E;border-radius:8px;padding:0.85rem 1rem;"></div>
-    </div>
-    <div style="flex:1;">
-      <label style="font-size:0.8rem;color:#9CA1AC;display:block;margin-bottom:0.4rem;">Security code</label>
-      <div id="addFundsCardCvc" style="background:#0E1116;border:1px solid #23262E;border-radius:8px;padding:0.85rem 1rem;"></div>
-    </div>
-  </div>
-  <label style="font-size:0.8rem;color:#9CA1AC;display:block;margin-bottom:0.4rem;">Name on card</label>
-  <input type="text" id="addFundsNameOnCard" placeholder="Full name as on card" style="width:100%;background:#0E1116;border:1px solid #23262E;border-radius:8px;padding:0.85rem 1rem;color:#E7E9EE;font-size:0.9rem;outline:none;box-sizing:border-box;" />
-</div>
-          <p id="addFundsCardError" style="color:#f87171;font-size:0.8rem;margin-bottom:1rem;min-height:1rem;"></p>
-          <button id="addFundsConfirmBtn" disabled style="width:100%;background:#334155;color:#94a3b8;border:none;border-radius:10px;padding:0.9rem;font-size:0.95rem;font-weight:700;cursor:not-allowed;">Pay & Credit My Wallet</button>
-          <div style="display:flex;align-items:center;justify-content:center;gap:0.5rem;margin-top:1rem;">
-            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#5B6270" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-            <p style="font-size:0.74rem;color:#5B6270;margin:0;">Payments are secure and encrypted — we never see or store your card details.</p>
+        <label class="af-terms">
+          <input type="checkbox" id="addFundsAgree" />
+          <span>I agree to the <a href="/terms" target="_blank">Terms of Service</a>, <a href="/privacy" target="_blank">Privacy Policy</a> and <a href="/payment-policy" target="_blank">Payment Policy</a>.</span>
+        </label>
+
+        <button id="addFundsProceedBtn" class="af-cta" disabled>Continue to secure payment →</button>
+        <div class="af-secure">
+          <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          Encrypted checkout. We never store your card details.
+        </div>
+      </div>
+
+      <!-- RIGHT: trust panel -->
+      <div class="af-right">
+        <h3 class="af-trust-title">Why pay with us</h3>
+        <div class="af-divider"></div>
+
+        <div class="af-trust-item">
+          <div class="af-trust-icon">
+            <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#C5A059" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg>
           </div>
-          <div id="addFundsMsg" style="margin-top:0.8rem;font-size:0.85rem;"></div>
+          <div>
+            <div class="af-trust-head">Secure payments</div>
+            <div class="af-trust-body">Your payment is processed by a PCI-compliant provider. Card details never touch our servers.</div>
+          </div>
         </div>
 
-      </div>
-
-      <!-- RIGHT: trust panel (stays the same across both steps) -->
-      <div style="flex:1;background:#141821;padding:2.5rem 2rem;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;border-left:1px solid #23262E;">
-        <div style="width:90px;height:90px;border-radius:50%;background:#1e293b;display:flex;align-items:center;justify-content:center;margin-bottom:1.3rem;">
-          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M22 11.4286V18C22 19.1046 21.1046 20 20 20H7C5.89543 20 5 19.1046 5 18V16.5M22 11.4286V10C22 8.89543 21.1046 8 20 8H19M22 11.4286H19" stroke="#94a3b8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M19 8V14.5C19 15.6046 18.1046 16.5 17 16.5H4C2.89543 16.5 2 15.6046 2 14.5V6.5C2 5.39543 2.89543 4.5 4 4.5H17C18.1046 4.5 19 5.39543 19 6.5V8ZM19 8H5.5" stroke="#94a3b8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <div class="af-trust-item">
+          <div class="af-trust-icon">
+            <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#C5A059" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.5 0 4.8 1 6.5 2.7L21 8"/><path d="M21 3v5h-5"/></svg>
+          </div>
+          <div>
+            <div class="af-trust-head">Instant wallet credit</div>
+            <div class="af-trust-body">Once your payment clears, the funds appear in your wallet and are ready to hire a writer.</div>
+          </div>
         </div>
-        <h3 style="font-size:1.05rem;font-weight:700;color:#E7E9EE;margin-bottom:0.6rem;">Enter card details</h3>
-        <p style="font-size:0.85rem;color:#9CA1AC;line-height:1.6;max-width:280px;">To continue with this transaction, enter your card details.
-Please ensure your card has a valid expiration date and sufficient funds to finalize this transaction.
 
-Some transactions may require up to 15 minutes to process..</p>
+        <div class="af-trust-item">
+          <div class="af-trust-icon">
+            <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#C5A059" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+          </div>
+          <div>
+            <div class="af-trust-head">Clear refund policy</div>
+            <div class="af-trust-body">Refund requests are handled within 5 business days. See our Payment Policy for details.</div>
+          </div>
+        </div>
+
+        <div class="af-divider"></div>
+        <div style="font-size:0.74rem;color:#6B7280;line-height:1.55;">Need help with a payment? Use <strong style="color:#C5A059;">Get help</strong> on any order and our support team will respond.</div>
       </div>
+
     </div>
   </div>
 </div>
@@ -1984,14 +2048,6 @@ Some transactions may require up to 15 minutes to process..</p>
  
   const BIDDING_SERVER = 'https://thesisarcpro.onrender.com';
   const socket = io(BIDDING_SERVER, { transports: ['websocket'] });
-
-  const STRIPE_PUBLISHABLE_KEY = 'pk_live_51SehJY4AjDlVpd6ylwN5N4G9JeJdmvEb7ReFKArpdE4HQqYzdl2fFIeuPOfWou6nP7evRKrt9boChvG9FwY8Cr9w00DEiYWxxw';
-  const stripeClient = (window as any).Stripe ? (window as any).Stripe(STRIPE_PUBLISHABLE_KEY) : null;
-  let stripeElements: any = null;
-  let addFundsCardNumberEl: any = null;
-  let addFundsCardExpiryEl: any = null;
-  let addFundsCardCvcEl: any = null;
-  let addFundsClientSecret: string = '';
  
   socket.on('connect', () => {
     console.log('Connected to bidding server:', socket.id);
@@ -2199,10 +2255,7 @@ document.getElementById('profileIconBtn')?.addEventListener('click', openAccount
   function openAddFundsModal() {
     (document.getElementById('addFundsAmount') as HTMLInputElement).value = '';
     (document.getElementById('addFundsAgree') as HTMLInputElement).checked = false;
-    document.getElementById('addFundsStep1')!.style.display = 'block';
-    document.getElementById('addFundsStep2')!.style.display = 'none';
-    document.getElementById('addFundsMsg')!.textContent = '';
-    const errEl = document.getElementById('addFundsCardError'); if (errEl) errEl.textContent = '';
+
     updateProceedBtn();
     document.getElementById('addFundsModal')!.classList.add('open');
   }
@@ -2223,91 +2276,26 @@ document.getElementById('profileIconBtn')?.addEventListener('click', openAccount
 
   document.getElementById('addFundsProceedBtn')?.addEventListener('click', async () => {
     const amt = parseFloat((document.getElementById('addFundsAmount') as HTMLInputElement).value || '0');
-    if (amt < 5 || !stripeClient) return;
+    if (amt < 5) return;
     const proceedBtn = document.getElementById('addFundsProceedBtn') as HTMLButtonElement;
-    proceedBtn.disabled = true; proceedBtn.textContent = 'Loading…';
+    proceedBtn.disabled = true; proceedBtn.textContent = 'Redirecting…';
     try {
-      const res = await fetch(`${BIDDING_SERVER}/create-payment-intent`, {
+      const res = await fetch(`${BIDDING_SERVER}/paystack/initialize`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ amount: amt, userId: currentSession.user.id, userEmail: currentSession.user.email })
+        body: JSON.stringify({ amount: amt, userId: currentSession.user.id, userEmail: currentSession.user.email, currency: 'USD' })
       });
       const data = await res.json();
-      if (!res.ok || !data.clientSecret) throw new Error(data.error || 'Could not start payment.');
-
-      document.getElementById('addFundsAmountSummary')!.textContent = `Amount to add: $${amt.toFixed(2)}`;
-      document.getElementById('addFundsStep1')!.style.display = 'none';
-      document.getElementById('addFundsStep2')!.style.display = 'block';
-
-      addFundsClientSecret = data.clientSecret;
-      stripeElements = stripeClient.elements();
-      const elementStyle = {
-        base: {
-          color: '#E7E9EE',
-          fontFamily: 'Poppins, Inter, sans-serif',
-          fontSize: '15px',
-          '::placeholder': { color: '#5B6270' }
-        },
-        invalid: { color: '#f87171' }
-      };
-      addFundsCardNumberEl = stripeElements.create('cardNumber', { style: elementStyle, showIcon: true });
-      addFundsCardExpiryEl = stripeElements.create('cardExpiry', { style: elementStyle });
-      addFundsCardCvcEl = stripeElements.create('cardCvc', { style: elementStyle });
-      addFundsCardNumberEl.mount('#addFundsCardNumber');
-      addFundsCardExpiryEl.mount('#addFundsCardExpiry');
-      addFundsCardCvcEl.mount('#addFundsCardCvc');
-
-      const confirmBtn = document.getElementById('addFundsConfirmBtn') as HTMLButtonElement;
-      confirmBtn.disabled = false;
-      confirmBtn.style.background = '#22c55e';
-      confirmBtn.style.color = '#0f172a';
-      confirmBtn.style.cursor = 'pointer';
+      if (!res.ok || !data.authorizationUrl) throw new Error(data.error || 'Could not start payment.');
+      window.location.href = data.authorizationUrl;
     } catch (err: any) {
       alert(err.message || 'Could not start payment. Please try again.');
-    }
-    proceedBtn.disabled = false; proceedBtn.textContent = 'Proceed →';
-  });
-
-  document.getElementById('addFundsConfirmBtn')?.addEventListener('click', async () => {
-    const msg = document.getElementById('addFundsMsg')!;
-    const errEl = document.getElementById('addFundsCardError')!;
-    const btn = document.getElementById('addFundsConfirmBtn') as HTMLButtonElement;
-    if (!stripeClient || !stripeElements) return;
-    btn.disabled = true; btn.textContent = '⏳ Processing…';
-    errEl.textContent = '';
-    try {
-      const nameOnCard = (document.getElementById('addFundsNameOnCard') as HTMLInputElement)?.value.trim();
-      const { error, paymentIntent } = await stripeClient.confirmCardPayment(addFundsClientSecret, {
-        payment_method: {
-          card: addFundsCardNumberEl,
-          billing_details: { name: nameOnCard || undefined }
-        }
-      });
-      if (error) throw new Error(error.message || 'Payment failed.');
-      if (paymentIntent?.status !== 'succeeded') throw new Error('Payment was not completed.');
-
-      msg.textContent = '✅ Payment successful! Crediting your wallet…';
-      msg.style.color = '#4ade80';
-
-      // The webhook credits the wallet server-side — poll briefly since it can take a couple seconds.
-      for (let i = 0; i < 8; i++) {
-        await new Promise(r => setTimeout(r, 1000));
-        await refreshWalletBalance();
-      }
-      msg.textContent = '✅ Funds added successfully!';
-      setTimeout(() => { document.getElementById('addFundsModal')!.classList.remove('open'); }, 1200);
-    } catch (err: any) {
-      console.error(err);
-      errEl.textContent = err.message || 'Something went wrong. Please try again.';
-      btn.disabled = false; btn.textContent = '💳 Pay & Credit My Wallet';
+      proceedBtn.disabled = false; proceedBtn.textContent = 'Proceed →';
     }
   });
 
   document.getElementById('addFundsModalClose')?.addEventListener('click', () => document.getElementById('addFundsModal')!.classList.remove('open'));
-  document.getElementById('addFundsBackBtn')?.addEventListener('click', () => {
-    document.getElementById('addFundsStep2')!.style.display = 'none';
-    document.getElementById('addFundsStep1')!.style.display = 'block';
-  });
+
 
   function openRefundPolicyModal() {
     document.getElementById('walletModal')!.classList.remove('open');
@@ -3553,6 +3541,13 @@ try {
 // ═══════════════════════════════════════════
   
   async function init() {
+    const returnRef = new URLSearchParams(window.location.search).get('reference');
+    if (returnRef) {
+      history.replaceState(null, '', window.location.pathname);
+      alert('Payment received. Your wallet will update in a few seconds.');
+      setTimeout(() => refreshWalletBalance(), 3000);
+      setTimeout(() => refreshWalletBalance(), 8000);
+    }
     try {
       setStatus('Checking your login…');
       const { data: { session } } = await withTimeout(supabase.auth.getSession(), 10000, 'Session check');

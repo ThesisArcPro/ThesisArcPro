@@ -4,11 +4,10 @@ const http = require('http');
 const { Server } = require('socket.io');
 const cors = require('cors');
 const { Pool } = require('pg');
-const Stripe = require('stripe');
+const { initializeTransaction, verifyTransaction, isValidWebhookSignature } = require('./paystack');
 
 const app = express();
 const server = http.createServer(app);
-const stripe = Stripe(process.env.STRIPE_SECRET_KEY);
 
 // ── DATABASE ──
 const db = new Pool({
@@ -29,7 +28,7 @@ const ALLOWED_ORIGINS = [
 
 const corsOptions = {
   origin: (origin, callback) => {
-    // Allow requests with no origin (e.g. server-to-server, curl, Stripe webhooks)
+    // Allow requests with no origin (e.g. server-to-server, curl, Paystack webhooks)
     if (!origin || ALLOWED_ORIGINS.includes(origin)) {
       callback(null, true);
     } else {
@@ -41,71 +40,106 @@ const corsOptions = {
 
 app.use(cors(corsOptions));
 
-// Stripe webhook needs the RAW request body to verify its signature — this MUST be
+// Paystack webhook needs the RAW request body to verify its signature — this MUST be
 // registered before express.json(), and only for this one path, or signature checks fail.
-app.post('/stripe-webhook', express.raw({ type: 'application/json' }), async (req, res) => {
-  const sig = req.headers['stripe-signature'];
+app.post('/paystack-webhook', express.raw({ type: 'application/json' }), async (req, res) => {
+  const signature = req.headers['x-paystack-signature'];
+  if (!isValidWebhookSignature(req.body, signature)) {
+    console.error('Paystack webhook: invalid signature');
+    return res.status(400).send('Invalid signature');
+  }
+
+  // Acknowledge quickly; Paystack retries if it doesn't get a 200
+  res.sendStatus(200);
+
   let event;
   try {
-    event = stripe.webhooks.constructEvent(req.body, sig, process.env.STRIPE_WEBHOOK_SECRET);
+    event = JSON.parse(req.body.toString('utf8'));
   } catch (err) {
-    console.error('Stripe webhook signature verification failed:', err.message);
-    return res.status(400).send(`Webhook Error: ${err.message}`);
+    console.error('Paystack webhook: bad JSON', err);
+    return;
   }
 
-  if (event.type === 'payment_intent.succeeded') {
-    const intent = event.data.object;
-    const userId = intent.metadata?.user_id;
-    const amount = intent.amount_received / 100; // Stripe uses cents
-    if (userId) {
-      try {
-        await db.query('BEGIN');
-        const walletRes = await db.query(
-          `INSERT INTO wallets (user_id, available_balance)
-           VALUES ($1, $2)
-           ON CONFLICT (user_id) DO UPDATE SET available_balance = wallets.available_balance + EXCLUDED.available_balance
-           RETURNING available_balance`,
-          [userId, amount]
-        );
-        const newBalance = walletRes.rows[0].available_balance;
-        await db.query(
-          `INSERT INTO wallet_transactions (user_id, type, amount, note, balance_after, created_at)
-           VALUES ($1, 'deposit', $2, $3, $4, NOW())`,
-          [userId, amount, `Stripe payment ${intent.id}`, newBalance]
-        );
-        await db.query('COMMIT');
-        console.log(`Wallet credited: user ${userId} +$${amount}`);
-      } catch (err) {
-        await db.query('ROLLBACK');
-        console.error('Wallet credit error:', err);
-      }
-    } else {
-      console.error('Stripe webhook: missing user_id in metadata');
+  if (event.event !== 'charge.success') return;
+
+  const data = event.data;
+  const reference = data.reference;
+  const userId = data.metadata?.user_id;
+  const amount = data.amount / 100; // Paystack sends the smallest unit (e.g. cents)
+  const currency = data.currency;
+
+  if (!userId) {
+    console.error('Paystack webhook: missing user_id in metadata', reference);
+    return;
+  }
+
+  try {
+    await db.query('BEGIN');
+
+    // Idempotency: skip if this reference was already credited
+    const dupe = await db.query(
+      `SELECT 1 FROM wallet_transactions WHERE note = $1 LIMIT 1`,
+      [`Paystack payment ${reference}`]
+    );
+    if (dupe.rowCount > 0) {
+      await db.query('ROLLBACK');
+      console.log(`Paystack payment ${reference} already credited, skipping`);
+      return;
     }
-  }
 
-  res.json({ received: true });
+    const walletRes = await db.query(
+      `INSERT INTO wallets (user_id, available_balance)
+       VALUES ($1, $2)
+       ON CONFLICT (user_id) DO UPDATE SET available_balance = wallets.available_balance + EXCLUDED.available_balance
+       RETURNING available_balance`,
+      [userId, amount]
+    );
+    const newBalance = walletRes.rows[0].available_balance;
+    await db.query(
+      `INSERT INTO wallet_transactions (user_id, type, amount, note, balance_after, created_at)
+       VALUES ($1, 'deposit', $2, $3, $4, NOW())`,
+      [userId, amount, `Paystack payment ${reference}`, newBalance]
+    );
+    await db.query('COMMIT');
+    console.log(`Wallet credited: user ${userId} +${currency} ${amount}`);
+  } catch (err) {
+    await db.query('ROLLBACK');
+    console.error('Wallet credit error:', err);
+  }
 });
 
 app.use(express.json());
 
-// Create a PaymentIntent for the embedded card form (Stripe Elements)
-app.post('/create-payment-intent', async (req, res) => {
-  const { amount, userId, userEmail } = req.body;
-  if (!amount || amount < 5 || !userId) {
-    return res.status(400).json({ error: 'Invalid amount or missing user.' });
+// Start a Paystack transaction; the frontend redirects the browser to authorization_url
+app.post('/paystack/initialize', async (req, res) => {
+  const { amount, userId, userEmail, currency = 'USD' } = req.body;
+  if (!amount || amount < 5 || !userId || !userEmail) {
+    return res.status(400).json({ error: 'Invalid amount, email, or missing user.' });
   }
   try {
-    const intent = await stripe.paymentIntents.create({
-      amount: Math.round(amount * 100), // convert dollars to cents
-      currency: 'usd',
-      receipt_email: userEmail,
-      metadata: { user_id: userId },
-      payment_method_types: ['card']
+    const reference = `wallet_${userId}_${Date.now()}`;
+    const data = await initializeTransaction({
+      email: userEmail,
+      amountMinor: Math.round(amount * 100), // convert to smallest unit
+      currency,
+      reference,
+      callbackUrl: `${process.env.CLIENT_URL}/dashboard/?reference=${reference}`,
+      metadata: { user_id: userId }
     });
-    res.json({ clientSecret: intent.client_secret });
+    res.json({ authorizationUrl: data.authorization_url, reference: data.reference });
   } catch (err) {
-    console.error('create-payment-intent error:', err);
+    console.error('paystack/initialize error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Optional: verify a reference on return (the webhook is the source of truth for crediting)
+app.get('/paystack/verify/:reference', async (req, res) => {
+  try {
+    const data = await verifyTransaction(req.params.reference);
+    res.json({ status: data.status, amount: data.amount / 100, currency: data.currency });
+  } catch (err) {
+    console.error('paystack/verify error:', err);
     res.status(500).json({ error: err.message });
   }
 });
@@ -231,12 +265,12 @@ io.on('connection', (socket) => {
 // ── HEALTH CHECK ──
 app.get('/', (req, res) => res.json({ status: 'ThesisArcPro Bidding Server running' }));
 
-app.get('/health', (req, res) => res.json({ 
-  status: 'ok', 
+app.get('/health', (req, res) => res.json({
+  status: 'ok',
   onlineWriters: onlineWriters.size,
   onlineClients: onlineClients.size
 }));
 
 // ── START ──
 const PORT = process.env.PORT || 3001;
-server.listen(PORT, () => console.log(`Bidding server running on port ${PORT}`)); 
+server.listen(PORT, () => console.log(`Bidding server running on port ${PORT}`));
