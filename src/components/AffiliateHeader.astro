@@ -1,0 +1,67 @@
+<header class="aff-header">
+  <div class="aff-header__inner">
+    <a href="/affiliates/" class="aff-brand">
+      <span class="aff-brand__name">Thesis<span>Arc</span>Pro</span>
+      <span class="aff-brand__sub">Affiliate Program</span>
+    </a>
+    <nav class="aff-nav">
+      <a href="#faq">FAQ</a>
+      <a href="#apply" class="aff-nav__cta">Sign up</a>
+    </nav>
+  </div>
+</header>
+
+<style>
+  .aff-header {
+    position: sticky;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 100;
+    background: #000;
+    padding: 1rem 0;
+  }
+  .aff-header__inner {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 1.5rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .aff-brand { display: flex; flex-direction: column; text-decoration: none; }
+  .aff-brand__name {
+    font-family: 'Playfair Display', Georgia, serif;
+    font-size: 1.3rem;
+    font-weight: 700;
+    color: #fff;
+    letter-spacing: 0.5px;
+  }
+  .aff-brand__name span { color: #C8A951; }
+  .aff-brand__sub {
+    font-size: 0.65rem;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: rgba(255,255,255,0.5);
+    margin-top: 2px;
+  }
+  .aff-nav { display: flex; align-items: center; gap: 1.75rem; }
+  .aff-nav a {
+    color: #fff;
+    text-decoration: none;
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+  }
+  .aff-nav a:hover { color: #C8A951; }
+  .aff-nav__cta {
+    background: rgba(255,255,255,0.08);
+    padding: 0.55rem 1.25rem;
+    border-radius: 4px;
+  }
+  @media (max-width: 500px) {
+    .aff-brand__name { font-size: 1.1rem; }
+    .aff-nav { gap: 1rem; }
+  }
+</style>
