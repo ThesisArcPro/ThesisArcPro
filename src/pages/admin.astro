@@ -1223,7 +1223,7 @@ body.dark-mode .uam-divider { background: rgba(255,255,255,0.06); }
   const SECTION_TITLES: Record<string, string> = {
     dashboard: 'Dashboard', orders: 'Orders', tickets: 'Tickets',
     messages: 'Messages', payments: 'Payments', leaderboard: 'Leaderboard',
-    writers: 'Manage Writers', users: 'Users', settings: 'Settings'
+    writers: 'Manage Writers', users: 'Users', settings: 'Settings', affiliates: 'Affiliates'
   };
 
   // ═══ ROLE PERMISSIONS ═══
@@ -1233,7 +1233,7 @@ body.dark-mode .uam-divider { background: rgba(255,255,255,0.06); }
   const ROLE_PERMISSIONS: Record<string, string[]> = {
     support: ['messages', 'tickets'],
     manager: ['orders', 'tickets', 'messages', 'leaderboard'],
-    admin: ['dashboard', 'orders', 'tickets', 'messages', 'payments', 'leaderboard', 'writers', 'users', 'settings']
+    admin: ['dashboard', 'orders', 'tickets', 'messages', 'payments', 'leaderboard', 'writers', 'users', 'settings', 'affiliates']
   };
   let currentUserRole = 'support';
   let allowedSections: string[] = [];
@@ -1271,6 +1271,7 @@ body.dark-mode .uam-divider { background: rgba(255,255,255,0.06); }
     if (name === 'writers') loadWritersManage();
     if (name === 'users') loadUsers();
     if (name === 'settings') loadSettings();
+    if (name === 'affiliates') loadAffiliates();
   }
 
   document.querySelectorAll('.sidenav-item[data-section]').forEach(item => {
@@ -2630,6 +2631,126 @@ body.dark-mode .uam-divider { background: rgba(255,255,255,0.06); }
         <div style="font-weight:700;">$${r.earned.toFixed(2)}</div>
       </div>`).join('');
   }
+
+    // ═══ AFFILIATES ═══
+  async function loadAffiliates() {
+    const [affRes, comRes, payRes] = await Promise.all([
+      fetch(`${SUPABASE_URL}/rest/v1/affiliates?select=*&order=created_at.desc`, { headers: hdr() }),
+      fetch(`${SUPABASE_URL}/rest/v1/commissions?select=id,amount,status,order_type,affiliate_id,created_at,affiliates(name,code)&order=created_at.desc&limit=300`, { headers: hdr() }),
+      fetch(`${SUPABASE_URL}/rest/v1/affiliate_payouts?select=*,affiliates(name,code)&order=created_at.desc`, { headers: hdr() })
+    ]);
+    const affiliates = await affRes.json();
+    const commissions = await comRes.json();
+    const payouts = await payRes.json();
+    if (![affiliates, commissions, payouts].every(Array.isArray)) {
+      alert('Could not load affiliate data. Check that Step 1 ran successfully.');
+      return;
+    }
+
+    const sumFor = (rows: any[], status: string) =>
+      rows.filter(r => r.status === status).reduce((s, r) => s + Number(r.amount || 0), 0);
+    const set = (id: string, v: string) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    const fmtDate = (d: string) => d ? new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
+    const empty = (t: string) => `<div class="input-note" style="padding:0.6rem 0.9rem;">${t}</div>`;
+
+    const applicants = affiliates.filter((a: any) => a.status === 'pending');
+    const others = affiliates.filter((a: any) => a.status !== 'pending');
+    set('affPending', String(applicants.length));
+    set('affActive', String(affiliates.filter((a: any) => a.status === 'active').length));
+    set('affPendingComm', `$${sumFor(commissions, 'pending').toFixed(2)}`);
+    set('affPaid', `$${sumFor(commissions, 'paid').toFixed(2)}`);
+
+    document.getElementById('affApplicantsList')!.innerHTML = applicants.length ? applicants.map((a: any) => `
+      <div class="fin-row">
+        <div class="fin-row-label">${esc(a.name)}</div>
+        <div style="color:#64748b;font-size:0.76rem;">${esc(a.email)}</div>
+        <div style="color:#94a3b8;">${fmtDate(a.created_at)}</div>
+        <div><button class="fin-action-btn approve" data-act="approve" data-id="${esc(a.id)}">Approve</button></div>
+      </div>`).join('') : empty('No applications waiting.');
+
+    document.getElementById('affAffiliatesList')!.innerHTML = others.length ? others.map((a: any) => {
+      const pend = commissions
+        .filter((c: any) => c.affiliate_id === a.id && c.status === 'pending')
+        .reduce((s: number, c: any) => s + Number(c.amount || 0), 0);
+      const active = a.status === 'active';
+      return `
+      <div class="fin-row">
+        <div><div class="fin-row-label">${esc(a.name)}</div><div style="color:#94a3b8;font-size:0.72rem;">Code ${esc(a.code)}</div></div>
+        <div><span class="fin-badge ${active ? 'paid' : 'denied'}">${esc(a.status)}</span></div>
+        <div style="font-weight:700;">$${pend.toFixed(2)}</div>
+        <div>${active
+          ? `<button class="fin-action-btn deny" data-act="suspend" data-id="${esc(a.id)}">Suspend</button>`
+          : `<button class="fin-action-btn approve" data-act="reactivate" data-id="${esc(a.id)}">Reactivate</button>`}</div>
+      </div>`;
+    }).join('') : empty('No approved affiliates yet.');
+
+    const badgeFor = (s: string) =>
+      s === 'paid' ? 'paid' : s === 'reversed' ? 'refunded' : s === 'approved' ? 'released' : 'pending';
+    document.getElementById('affCommissionsList')!.innerHTML = commissions.length ? commissions.slice(0, 50).map((c: any) => `
+      <div class="fin-row">
+        <div><div class="fin-row-label">${esc(c.affiliates?.name || 'Affiliate')}</div><div style="color:#94a3b8;font-size:0.72rem;">${esc(c.order_type)} order · ${fmtDate(c.created_at)}</div></div>
+        <div style="font-weight:700;">$${Number(c.amount).toFixed(2)}</div>
+        <div><span class="fin-badge ${badgeFor(c.status)}">${esc(c.status)}</span></div>
+        <div>${['pending', 'approved'].includes(c.status)
+          ? `<button class="fin-action-btn deny" data-act="reverse" data-id="${esc(c.id)}">Reverse</button>` : ''}</div>
+      </div>`).join('') : empty('No commissions yet.');
+
+    document.getElementById('affPayoutsList')!.innerHTML = payouts.length ? payouts.map((p: any) => `
+      <div class="fin-row">
+        <div class="fin-row-label">${esc(p.affiliates?.name || 'Affiliate')}</div>
+        <div style="color:#94a3b8;">${esc(p.payout_date)}</div>
+        <div style="font-weight:700;">$${Number(p.amount).toFixed(2)}</div>
+        <div>${p.status === 'requested'
+          ? `<button class="fin-action-btn approve" data-act="paid" data-id="${esc(p.id)}">Mark paid</button>`
+          : `<span class="fin-badge paid">${esc(p.status)}</span>`}</div>
+      </div>`).join('') : empty('No payouts yet.');
+  }
+
+  // One listener handles every action button in the affiliates section
+  document.getElementById('affiliatesSection')?.addEventListener('click', async (e) => {
+    const btn = (e.target as HTMLElement).closest('button[data-act]') as HTMLButtonElement | null;
+    if (!btn) return;
+    const act = btn.dataset.act!;
+    const id = btn.dataset.id!;
+    let rpc = '';
+    let body: Record<string, string> = {};
+    let question = '';
+
+    if (act === 'approve' || act === 'reactivate' || act === 'suspend') {
+      rpc = 'admin_set_affiliate_status';
+      body = { p_affiliate_id: id, p_status: act === 'suspend' ? 'suspended' : 'active' };
+      question = act === 'suspend' ? 'Suspend this affiliate? Their link will stop earning.' : 'Approve this affiliate?';
+    } else if (act === 'reverse') {
+      rpc = 'admin_reverse_commission';
+      body = { p_commission_id: id };
+      question = 'Reverse this commission? Use this only for refunds.';
+    } else if (act === 'paid') {
+      rpc = 'admin_mark_affiliate_payout_paid';
+      body = { p_payout_id: id };
+      question = 'Mark this payout as paid? Only do this after you have sent the money.';
+    } else {
+      return;
+    }
+
+    if (!confirm(question)) return;
+    btn.disabled = true;
+    try {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${rpc}`, {
+        method: 'POST',
+        headers: { ...hdr(), 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.message || 'Action failed');
+      }
+      await loadAffiliates();
+    } catch (err: any) {
+      alert(err.message || 'Could not complete that action.');
+      btn.disabled = false;
+    }
+  });
+
 
   checkAuth();
 </script>

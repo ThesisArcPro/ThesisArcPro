@@ -1,0 +1,17 @@
+<script is:inline>
+  (function () {
+    const COOKIE = 'tap_ref';
+    const DAYS = 30;
+
+    const params = new URLSearchParams(window.location.search);
+    const ref = params.get('ref');
+    if (!ref) return;
+
+    // Keep only letters and numbers, max 20 characters
+    const code = ref.replace(/[^a-zA-Z0-9]/g, '').slice(0, 20).toUpperCase();
+    if (!code) return;
+
+    const expires = new Date(Date.now() + DAYS * 24 * 60 * 60 * 1000).toUTCString();
+    document.cookie = `${COOKIE}=${encodeURIComponent(code)}; expires=${expires}; path=/; SameSite=Lax`;
+  })();
+</script>

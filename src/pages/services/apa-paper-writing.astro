@@ -1,0 +1,46 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Header from '../../components/Header.astro';
+import Footer from '../../components/Footer.astro';
+import ServiceHero from '../../components/services/ServiceHero.astro';
+import ServiceSections from '../../components/services/ServiceSections.astro';
+import { apaPaperWriting as page } from '../../data/services/apa-paper-writing';
+
+const pageUrl = 'https://thesisarcpro.com/services/apa-paper-writing/';
+
+const serviceSchema = {
+  '@context': 'https://schema.org',
+  '@type': 'Service',
+  name: 'APA Paper Writing Service',
+  serviceType: 'APA paper writing',
+  description: page.seo.description,
+  url: pageUrl,
+  provider: {
+    '@type': 'Organization',
+    name: 'ThesisArcPro',
+    url: 'https://thesisarcpro.com/',
+  },
+  areaServed: 'Worldwide',
+};
+
+const faqSchema = {
+  '@context': 'https://schema.org',
+  '@type': 'FAQPage',
+  mainEntity: page.faq.map((f) => ({
+    '@type': 'Question',
+    name: f.q,
+    acceptedAnswer: { '@type': 'Answer', text: f.a },
+  })),
+};
+---
+
+<BaseLayout title={page.seo.title} description={page.seo.description} url={pageUrl}>
+  <script type="application/ld+json" set:html={JSON.stringify(serviceSchema)} />
+  <script type="application/ld+json" set:html={JSON.stringify(faqSchema)} />
+  <Header />
+  <main>
+    <ServiceHero page={page} />
+    <ServiceSections page={page} />
+  </main>
+  <Footer />
+</BaseLayout>

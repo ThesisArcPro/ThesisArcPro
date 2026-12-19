@@ -1,0 +1,801 @@
+---
+import { essayWriting as defaultPage } from '../../data/services/essay-writing';
+
+const { page = defaultPage } = Astro.props;
+
+const {
+  orderUrl, writers, included, additional, processSteps, moneyFlow,
+  expertPowers, trustPoints, reviews, receipts, faq, finalCta,
+} = page;
+
+// Live data from the same Supabase project as the /writers page.
+// Fetched at build time, so rebuild the site to refresh it.
+const SUPABASE_URL = 'https://rehvwvujuamehoanfomj.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_CKxnbue4T6cVn9BOIg8BkQ_kBNBiM_h';
+
+// Links used across this page. Change them here, not in the markup.
+const links = {
+  order: orderUrl,          // /order/
+  contact: '/contact/',
+  writers: '/writers',
+};
+
+const listFrom = (str: string | null | undefined): string[] =>
+  str ? str.split(/[,\n]|\s-\s/).map((s) => s.trim()).filter(Boolean) : [];
+
+const initials = (name: string) =>
+  name.split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase();
+
+// Writers: shuffled, then the first few are shown
+let topWriters: any[] = [];
+try {
+  const [wRes, sRes] = await Promise.all([
+    fetch(`${SUPABASE_URL}/rest/v1/writers?is_active=eq.true`, {
+      headers: { apikey: SUPABASE_KEY },
+    }),
+    fetch(`${SUPABASE_URL}/rest/v1/rpc/writer_stats`, {
+      method: 'POST',
+      headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
+      body: '{}',
+    }),
+  ]);
+  const allWriters: any[] = await wRes.json();
+  const stats: any[] = await sRes.json();
+  const statsById: Record<string, any> = {};
+  if (Array.isArray(stats)) stats.forEach((s) => { statsById[String(s.writer_id)] = s; });
+
+  topWriters = (Array.isArray(allWriters) ? allWriters : [])
+    .map((w) => ({ ...w, st: statsById[String(w.id)] || {} }))
+    .sort(() => Math.random() - 0.5)
+    .slice(0, writers.count);
+} catch (e) {
+  topWriters = []; // the writers section stays hidden if the fetch fails
+}
+
+// Reviews: real reviews from those writers, newest first
+let liveReviews: any[] = [];
+try {
+  const lists = await Promise.all(
+    topWriters.map((w) =>
+      fetch(`${SUPABASE_URL}/rest/v1/rpc/writer_reviews`, {
+        method: 'POST',
+        headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ p_writer_id: w.id }),
+      })
+        .then((r) => r.json())
+        .then((list) =>
+          (Array.isArray(list) ? list : []).map((r: any) => ({ ...r, writerName: w.full_name }))
+        )
+        .catch(() => [])
+    )
+  );
+  liveReviews = lists.flat()
+    .filter((r: any) => Number(r.rating || 0) > 0 && r.review_text)
+    .sort((a: any, b: any) =>
+      new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime())
+    .slice(0, reviews.count);
+} catch (e) {
+  liveReviews = []; // the reviews section stays hidden if the fetch fails
+}
+
+// Split the reviews into two rows. The bottom row is slightly faster,
+// so the two opposite directions are easy to tell apart.
+const rowSpeed = (n: number) => Math.max(30, n * 8);
+const rows = [
+  { items: liveReviews.filter((_, i) => i % 2 === 0), reverse: false, seconds: 0 },
+  { items: liveReviews.filter((_, i) => i % 2 === 1), reverse: true, seconds: 0 },
+]
+  .filter((r) => r.items.length > 0)
+  .map((r) => ({ ...r, seconds: Math.round(rowSpeed(r.items.length) * (r.reverse ? 0.8 : 1)) }));
+
+const flowIcons = [
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M16 12h2"/></svg>',
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h7l5 5v13H7z"/><path d="M9 12h6M9 16h6"/></svg>',
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M14.5 9.5c-.4-.8-1.3-1.2-2.5-1.2-1.4 0-2.5.7-2.5 1.8 0 2.4 5 1.1 5 3.5 0 1.1-1.1 1.9-2.5 1.9-1.3 0-2.2-.5-2.6-1.3M12 6.5v1.2M12 16.3v1.2"/></svg>',
+];
+
+// Writer slider speed: seconds per loop. Higher = slower.
+const slideSeconds = Math.max(24, topWriters.length * 7);
+
+const formatDate = (iso: string | null | undefined) =>
+  iso ? new Date(iso).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) : '';
+---
+
+<!-- Section 2: writers, sliding from right to left (live from Supabase) -->
+{writers.show && topWriters.length > 0 && (
+  <section class="sec sec--light sec--tight-bottom" aria-labelledby="writers-title">
+    <div class="container">
+      <h2 id="writers-title" class="sec__title">{writers.heading}</h2>
+      <p class="sec__sub">{writers.sub}</p>
+    </div>
+
+    <div class="slider-wrap">
+      <!-- Closing card: its own column on the right, does not move -->
+      <div class="wc-fixed">
+        <article class="wc-card wc-card--cta">
+          <span class="wc-cta-icon" aria-hidden="true">💬</span>
+          <p class="wc-cta-title">Not sure who to choose?</p>
+          <p class="wc-cta-text">Talk your paper through with our team before you pay.</p>
+          <a href={links.contact} class="wc-btn--gold">Get started</a>
+        </article>
+      </div>
+
+      <!-- Writer slider: moves right to left, with a clear gap beside the closing card -->
+      <div class="slider">
+        <div class="slider__track" style={`animation-duration: ${slideSeconds}s`}>
+          {[0, 1].map((set) => (
+            <div class="slider__set" aria-hidden={set === 1 ? 'true' : undefined}>
+              {topWriters.map((w) => {
+                const reviewCount = Number(w.st.review_count || 0);
+                const avg = w.st.avg_rating != null ? Number(w.st.avg_rating) : 0;
+                const completed = Number(w.st.completed_orders || 0);
+                const subjects = listFrom(w.specialties).slice(0, 2);
+                return (
+                  <article class="wc-card">
+                    <div class="wc-head">
+                      {w.photo_url
+                        ? <img src={w.photo_url} alt={set === 0 ? w.full_name : ''} width="52" height="52" loading="lazy" />
+                        : <span class="wc-avatar" aria-hidden="true">{initials(w.full_name)}</span>}
+                      <div>
+                        <h3>{w.full_name} <span class="wc-verified" title="Verified">✔</span></h3>
+                        <p class="wc-rating">
+                          {reviewCount > 0
+                            ? <><span class="wc-star">★</span> {avg.toFixed(2)} · {reviewCount} reviews</>
+                            : 'New writer'}
+                        </p>
+                      </div>
+                    </div>
+                    <p class="wc-orders">
+                      <strong>{completed}</strong> completed orders
+                      {w.on_time_percentage != null && (
+                        <span class="wc-ontime"> · {w.on_time_percentage}% on time</span>
+                      )}
+                    </p>
+                    {subjects.length > 0 && (
+                      <ul class="wc-tags">
+                        {subjects.map((s) => <li>{s}</li>)}
+                      </ul>
+                    )}
+                    <div class="wc-actions">
+                      <a href={`${links.order}?writer=${w.id}`} class="wc-btn">Discuss your order</a>
+                      <a href={`${links.writers}?writer=${w.id}`} class="wc-link">View profile</a>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+
+    <div class="container center">
+      <a href={links.writers} class="wc-browse">Browse all writers</a>
+    </div>
+  </section>
+)}
+
+<!-- Section 3: pricing -->
+<section class="sec sec--tight sec--tight-top" id="pricing" aria-labelledby="pricing-title">
+  <div class="container">
+    <h2 id="pricing-title" class="sec__title center">How much does it cost?</h2>
+    <p class="sec__sub center">The final price depends on pages, level, and deadline. Extras are optional.</p>
+    <div class="price-grid">
+      <div class="price-card">
+        <h3>Included</h3>
+        <p class="price-note">Always included at no extra cost</p>
+        <ul>
+          {included.map((item) => (
+            <li><span>{item}</span><span class="tag tag--free">Free</span></li>
+          ))}
+        </ul>
+      </div>
+      <div class="price-card">
+        <h3>Optional extras</h3>
+        <p class="price-note">Add them for an extra payment</p>
+        <ul>
+          {additional.map((a) => (
+            <li><span>{a.label}</span><span class="tag">{a.price}</span></li>
+          ))}
+        </ul>
+      </div>
+    </div>
+    <div class="center">
+      <a href={links.order} class="btn-gold">{page.buttons.pricingOrder}</a>
+    </div>
+  </div>
+</section>
+
+<!-- Section 4: how it works -->
+<section class="sec sec--light sec--tight-top" id="how-it-works" aria-labelledby="how-title">
+  <div class="container">
+    <p class="sec__eyebrow">Five steps</p>
+    <h2 id="how-title" class="sec__title">How it works, from brief to finished work</h2>
+    <ol class="steps steps--five">
+      {processSteps.map((s, i) => (
+        <li class="step">
+          <span class="step__num">{String(i + 1).padStart(2, '0')}</span>
+          <h3>{s.title}</h3>
+          <p>{s.text}</p>
+        </li>
+      ))}
+    </ol>
+  </div>
+</section>
+
+<!-- Section 5: money flow -->
+<section class="sec" id="money-flow" aria-labelledby="flow-title">
+  <div class="container">
+    <h2 id="flow-title" class="sec__title">Your money stays protected until you approve</h2>
+    <ol class="steps flow">
+      {moneyFlow.map((s, i) => (
+        <li class="step">
+          <span class="flow__icon" aria-hidden="true" set:html={flowIcons[i]}></span>
+          <span class="step__num">Step {i + 1}</span>
+          <h3>{s.title}</h3>
+          <p>{s.text}</p>
+        </li>
+      ))}
+    </ol>
+  </div>
+</section>
+
+<!-- Section 6: what your expert can do -->
+<section class="sec sec--light" aria-labelledby="powers-title">
+  <div class="container">
+    <h2 id="powers-title" class="sec__title">What your expert can do</h2>
+    <ul class="powers">
+      {expertPowers.map((p, i) => (
+        <li class="power">
+          <span class="step__num">{String(i + 1).padStart(2, '0')}</span>
+          <h3>{p.title}</h3>
+          <p>{p.text}</p>
+        </li>
+      ))}
+    </ul>
+  </div>
+</section>
+
+<!-- Section 7: trust and vetting -->
+<section class="sec" aria-labelledby="trust-title">
+  <div class="container">
+    <h2 id="trust-title" class="sec__title">Anyone can say "verified." Here is what we check.</h2>
+    <ul class="trust-grid">
+      {trustPoints.map((p) => (
+        <li class="trust">
+          <h3>{p.title}</h3>
+          <p>{p.text}</p>
+        </li>
+      ))}
+    </ul>
+  </div>
+</section>
+
+<!-- Section 8: reviews, two rows sliding in opposite directions (live from Supabase) -->
+{reviews.show && rows.length > 0 && (
+  <section class="sec sec--light" aria-labelledby="reviews-title">
+    <div class="container">
+      <h2 id="reviews-title" class="sec__title">{reviews.heading}</h2>
+      <p class="sec__sub">{reviews.sub}</p>
+    </div>
+
+    <div class="rv-rows">
+      {rows.map((row) => (
+        <div class="rv-slider">
+          <div
+            class={row.reverse ? 'rv-track rv-track--reverse' : 'rv-track'}
+            style={`animation-duration: ${row.seconds}s`}
+          >
+            {[0, 1].map((set) => (
+              <div class="rv-set" aria-hidden={set === 1 ? 'true' : undefined}>
+                {row.items.map((r) => {
+                  const stars = Math.max(0, Math.min(5, Math.round(Number(r.rating || 0))));
+                  return (
+                    <article class="rv-card">
+                      <p class="rv-stars" aria-label={`${stars} out of 5`}>{'★'.repeat(stars)}</p>
+                      <p class="rv-text">{r.review_text}</p>
+                      <div class="rv-meta">
+                        <span class="rv-avatar" aria-hidden="true">✔</span>
+                        <div>
+                          <p class="rv-name">Verified customer</p>
+                          <p class="rv-date">
+                            {r.writerName}{r.created_at ? ` · ${formatDate(r.created_at)}` : ''}
+                          </p>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  </section>
+)}
+
+<!-- Section 9: receipts -->
+{receipts.show && (
+  <section class="sec" aria-labelledby="receipts-title">
+    <div class="container receipts">
+      <div>
+        <h2 id="receipts-title" class="sec__title">{receipts.heading}</h2>
+        <p class="sec__sub">{receipts.text}</p>
+      </div>
+      <ul>
+        {receipts.items.map((r) => (
+          <li class="receipt-item">
+            <h3>{r.title}</h3>
+            <p>{r.text}</p>
+          </li>
+        ))}
+      </ul>
+    </div>
+  </section>
+)}
+
+<!-- Section 10: FAQ, divider list with small chevrons and a support card -->
+<section class="sec" id="faq" aria-labelledby="faq-title">
+  <div class="container">
+    <h2 id="faq-title" class="sec__title">Frequently asked questions</h2>
+    <div class="faq-layout">
+      <div class="faq">
+        {faq.map((f) => (
+          <details class="faq__item">
+            <summary>
+              {f.q}
+              <svg class="faq__chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M6 9l6 6 6-6" />
+              </svg>
+            </summary>
+            <p>{f.a}</p>
+          </details>
+        ))}
+      </div>
+
+      <aside class="faq-support" aria-labelledby="support-title">
+        <p class="faq-support__title" id="support-title">Any questions? We respond quickly.</p>
+        <div class="faq-support__avatar" aria-hidden="true">TA</div>
+        <p class="faq-support__role"><strong>ThesisArcPro</strong>, Support team</p>
+        <a href={links.contact} class="faq-support__btn">Contact support</a>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<!-- Section 11: final CTA -->
+<section class="cta">
+  <div class="container center">
+    <h2>{finalCta.heading}</h2>
+    <p>{finalCta.text}</p>
+    <a href={links.order} class="btn-gold">{page.buttons.finalOrder}</a>
+  </div>
+</section>
+
+<style>
+  /* Default section spacing */
+  .sec { padding: 3rem 0; background: #ffffff; color: #1b2a4a; }
+  .sec--light { background: #f4f7fc; }
+
+  /* Spacing tweaks for specific sections */
+  .sec--tight { padding-bottom: 1.5rem; }
+  .sec--tight-top { padding-top: 2rem; }
+  .sec--tight-bottom { padding-bottom: 1.5rem; }
+  .sec--tight .price-grid { margin-bottom: 1.25rem; }
+
+  .sec__eyebrow {
+    color: #9a7431; font-size: 0.75rem; font-weight: 700;
+    letter-spacing: 0.12em; text-transform: uppercase; margin: 0 0 0.5rem;
+    text-align: center;
+  }
+  .sec__title {
+    font-family: 'Playfair Display', Georgia, serif;
+    font-size: clamp(1.7rem, 3.2vw, 2.4rem); font-weight: 700;
+    line-height: 1.2; margin: 0 0 0.6rem;
+    text-align: center;
+  }
+  .sec__sub { color: #4a5670; max-width: 640px; margin: 0 auto 2rem; line-height: 1.6; text-align: center; }
+  .center { text-align: center; }
+
+  .sec .container {
+    max-width: 1080px;
+    margin: 0 auto;
+    padding: 0 1.5rem;
+  }
+
+  .btn-gold {
+    display: inline-block; padding: 0.95rem 1.9rem; border-radius: 8px;
+    font-weight: 600; text-decoration: none; background: #c6a05b; color: #1b2a4a;
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+  }
+  .btn-gold:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(27, 42, 74, 0.18); }
+
+  /* Writers layout: slider on the left, closing card on the right */
+  .slider-wrap {
+    display: grid;
+    grid-template-columns: 1fr 340px;
+    width: 100%;
+  }
+
+  /* Closing card column: its own space on the right, does not move */
+  .wc-fixed {
+    grid-column: 2;
+    grid-row: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 1.5rem 0 0;
+    background: #f4f7fc;
+    min-width: 0;
+  }
+
+  /* Writer slider: moves right to left, with a clear gap beside the closing card */
+  .slider {
+    grid-column: 1;
+    grid-row: 1;
+    min-width: 0;
+    margin-right: 1.5rem;
+    overflow: hidden;
+    padding: 0.75rem 0 1.25rem;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent);
+            mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent);
+  }
+  .slider__track {
+    display: flex;
+    width: max-content;
+    animation-name: wc-slide;
+    animation-timing-function: linear;
+    animation-iteration-count: infinite;
+  }
+  .slider:hover .slider__track { animation-play-state: paused; }
+  .slider__set {
+    display: flex;
+    gap: 1.25rem;
+    padding-right: 1.25rem; /* matches the gap so the loop joins seamlessly */
+  }
+  @keyframes wc-slide {
+    from { transform: translateX(0); }
+    to { transform: translateX(-50%); }
+  }
+
+  /* Writer card: smaller, with a visible border and shadow */
+  .wc-card {
+    width: 280px;
+    flex-shrink: 0;
+    background: #ffffff;
+    border: 1px solid #c9d4e5;
+    border-radius: 14px;
+    padding: 0.95rem 0.95rem 1rem;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 4px 14px rgba(27, 42, 74, 0.08);
+  }
+  .wc-head { display: flex; gap: 0.65rem; align-items: center; }
+  .wc-head img, .wc-avatar {
+    width: 48px; height: 48px; border-radius: 10px; object-fit: cover; flex-shrink: 0;
+  }
+  .wc-avatar {
+    display: flex; align-items: center; justify-content: center;
+    background: #1b2a4a; color: #c6a05b; font-weight: 700; font-family: 'Playfair Display', Georgia, serif;
+  }
+  .wc-head h3 {
+    margin: 0; font-size: 0.95rem; color: #1b2a4a;
+    font-family: 'Playfair Display', Georgia, serif;
+  }
+  .wc-verified { color: #2563eb; font-size: 0.78rem; }
+  .wc-rating { font-size: 0.78rem; color: #4a5670; margin: 0.15rem 0 0; }
+  .wc-star { color: #c6a05b; }
+  .wc-orders { font-size: 0.82rem; color: #4a5670; margin: 0.6rem 0 0; }
+  .wc-orders strong { color: #1b2a4a; }
+  .wc-ontime { color: #6b7790; }
+  .wc-tags {
+    list-style: none; padding: 0; margin: 0.5rem 0 0.7rem;
+    display: flex; flex-wrap: wrap; gap: 0.3rem;
+  }
+  .wc-tags li {
+    background: #eef2f9; border-radius: 6px; padding: 0.16rem 0.45rem;
+    font-size: 0.72rem; color: #1b2a4a;
+  }
+  .wc-actions {
+    margin-top: auto;
+    display: flex; align-items: center; gap: 0.5rem;
+  }
+  /* Writer card buttons: blue with white text, no movement on hover */
+  .wc-btn {
+    flex: 1;
+    display: block; text-align: center; background: #0e61b4; color: #ffffff;
+    padding: 0.45rem 0.45rem; border-radius: 8px; text-decoration: none;
+    font-weight: 600; font-size: 0.8rem; white-space: nowrap;
+  }
+  .wc-btn:hover { background: #0b4f94; }
+  .wc-link {
+    font-size: 0.78rem; color: #4a5670; white-space: nowrap;
+    text-decoration: underline; text-underline-offset: 3px;
+  }
+
+  /* Closing card: white with a gold border */
+  .wc-card--cta {
+    width: 100%;
+    max-width: 290px;
+    background: #ffffff;
+    border: 2px solid #c6a05b;
+    justify-content: center;
+    padding: 1.3rem 1.2rem;
+    box-shadow: 0 8px 24px rgba(27, 42, 74, 0.12);
+  }
+  .wc-cta-icon { font-size: 2rem; line-height: 1; margin-bottom: 0.6rem; }
+  .wc-cta-title {
+    font-family: 'Playfair Display', Georgia, serif;
+    font-size: 1.1rem; font-weight: 700; color: #1b2a4a; margin: 0 0 0.45rem;
+  }
+  .wc-cta-text { color: #4a5670; font-size: 0.86rem; line-height: 1.5; margin: 0 0 1rem; }
+  .wc-btn--gold {
+    display: block; text-align: center; background: #c6a05b; color: #1b2a4a;
+    padding: 0.6rem; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 0.88rem;
+  }
+  .wc-btn--gold:hover { background: #b59049; }
+
+  .wc-browse {
+    display: inline-block; margin-top: 1.5rem; background: #c6a05b; color: #1b2a4a;
+    padding: 0.85rem 2rem; border-radius: 10px; font-weight: 600; text-decoration: none;
+  }
+
+  /* Reviews: two rows, one sliding right to left, one left to right */
+  .rv-rows { display: flex; flex-direction: column; gap: 1rem; }
+  .rv-slider {
+    width: 100%;
+    overflow: hidden;
+    padding: 0.6rem 0 0.9rem;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent);
+            mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent);
+  }
+  .rv-track {
+    display: flex;
+    width: max-content;
+    animation-name: rv-slide;
+    animation-timing-function: linear;
+    animation-iteration-count: infinite;
+  }
+  .rv-track--reverse { animation-name: rv-slide-reverse; }
+  .rv-slider:hover .rv-track { animation-play-state: paused; }
+  .rv-set {
+    display: flex;
+    gap: 1.25rem;
+    padding-right: 1.25rem; /* matches the gap so the loop joins seamlessly */
+  }
+  @keyframes rv-slide {
+    from { transform: translateX(0); }
+    to { transform: translateX(-50%); }
+  }
+  @keyframes rv-slide-reverse {
+    from { transform: translateX(-50%); }
+    to { transform: translateX(0); }
+  }
+
+  /* Review card: smaller, with a visible border and shadow */
+  .rv-card {
+    width: 310px;
+    flex-shrink: 0;
+    background: #ffffff;
+    border: 1px solid #c9d4e5;
+    border-radius: 14px;
+    padding: 0.95rem 0.95rem 0.9rem;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 4px 14px rgba(27, 42, 74, 0.08);
+  }
+  .rv-stars { color: #c6a05b; letter-spacing: 2px; margin: 0 0 0.5rem; font-size: 0.88rem; }
+  .rv-text {
+    color: #4a5670; font-size: 0.86rem; line-height: 1.5; margin: 0 0 0.75rem;
+    display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .rv-meta {
+    margin-top: auto;
+    display: flex; align-items: center; gap: 0.6rem;
+    border-top: 1px solid #e3e9f3; padding-top: 0.6rem;
+  }
+  .rv-avatar {
+    width: 30px; height: 30px; border-radius: 50%; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: #1b2a4a; color: #c6a05b; font-size: 0.75rem; font-weight: 700;
+  }
+  .rv-name { margin: 0; color: #1b2a4a; font-weight: 600; font-size: 0.82rem; }
+  .rv-date { margin: 0.1rem 0 0; color: #6b7790; font-size: 0.74rem; }
+
+  /* FAQ: two columns, questions with dividers, support card on the right */
+  .faq-layout {
+    display: grid;
+    grid-template-columns: 1fr 280px;
+    gap: 3rem;
+    max-width: 960px;
+    margin: 0 auto;
+    align-items: start;
+  }
+  .faq { border-top: 1px solid #dfe5ef; }
+  .faq__item { border-bottom: 1px solid #dfe5ef; }
+  .faq__item summary {
+    display: flex; justify-content: space-between; align-items: center; gap: 1rem;
+    padding: 1rem 0;
+    cursor: pointer; list-style: none;
+    font-weight: 600; font-size: 0.95rem; line-height: 1.35; color: #1b2a4a;
+  }
+  .faq__item summary::-webkit-details-marker { display: none; }
+  .faq__chev {
+    width: 14px; height: 14px; flex-shrink: 0; color: #6b7790;
+    transition: transform 0.2s ease;
+  }
+  .faq__item[open] .faq__chev { transform: rotate(180deg); }
+  .faq__item p { padding: 0 0 1rem; color: #4a5670; margin: 0; line-height: 1.6; font-size: 0.92rem; }
+
+  /* Support card on the right */
+  .faq-support {
+    background: #1b2a4a;
+    color: #ffffff;
+    border-radius: 14px;
+    padding: 1.5rem 1.25rem;
+    text-align: center;
+    position: sticky;
+    top: 6rem;
+  }
+  .faq-support__title {
+    font-family: 'Playfair Display', Georgia, serif;
+    font-size: 1.05rem; font-weight: 700; color: #ffffff; margin: 0 0 1rem; line-height: 1.35;
+  }
+  .faq-support__avatar {
+    width: 72px; height: 72px; border-radius: 50%; margin: 0 auto 0.6rem;
+    display: flex; align-items: center; justify-content: center;
+    background: #c6a05b; color: #1b2a4a; font-weight: 700; font-size: 1.1rem;
+  }
+  .faq-support__role { color: rgba(255, 255, 255, 0.75); font-size: 0.84rem; margin: 0 0 1rem; }
+  .faq-support__role strong { color: #ffffff; }
+  .faq-support__btn {
+    display: block; background: #c6a05b; color: #1b2a4a;
+    padding: 0.65rem; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 0.9rem;
+  }
+  .faq-support__btn:hover { background: #b59049; }
+
+  /* Reduced motion: no slide. Each row scrolls by hand */
+  @media (prefers-reduced-motion: reduce) {
+    .slider-wrap { grid-template-columns: 1fr; }
+    .wc-fixed { grid-column: 1; grid-row: 1; padding: 0 1.5rem 1rem; }
+    .slider { grid-column: 1; grid-row: 2; margin-right: 0; overflow-x: auto; -webkit-mask-image: none; mask-image: none; }
+    .slider__track { animation: none; }
+    .slider__set[aria-hidden='true'] { display: none; }
+    .rv-slider { overflow-x: auto; -webkit-mask-image: none; mask-image: none; }
+    .rv-track { animation: none; }
+    .rv-set[aria-hidden='true'] { display: none; }
+  }
+
+  /* Small screens: closing card stacks above the writers, FAQ support card goes below */
+  @media (max-width: 820px) {
+    .faq-layout { grid-template-columns: 1fr; gap: 2rem; }
+    .faq-support { position: static; }
+  }
+  @media (max-width: 700px) {
+    .slider-wrap { grid-template-columns: 1fr; }
+    .wc-fixed { grid-column: 1; grid-row: 1; padding: 0 1.5rem 1rem; }
+    .slider { grid-column: 1; grid-row: 2; margin-right: 0; }
+  }
+
+  /* Pricing */
+  .price-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem;
+    max-width: 760px; margin: 0 auto 2rem;
+  }
+  .price-card { border: 1px solid #d6dfec; border-radius: 14px; padding: 1.25rem; background: #fff; }
+  .price-card h3 { font-family: 'Playfair Display', Georgia, serif; margin: 0 0 0.2rem; font-size: 1.2rem; }
+  .price-note { color: #4a5670; font-size: 0.82rem; margin: 0 0 0.8rem; }
+  .price-card ul { list-style: none; padding: 0; margin: 0; }
+  .price-card li {
+    display: flex; justify-content: space-between; align-items: center;
+    gap: 0.75rem; padding: 0.6rem 0; border-bottom: 1px solid #eef2f9; font-size: 0.92rem;
+  }
+  .tag {
+    background: #eef2f9; border-radius: 6px; padding: 0.2rem 0.6rem;
+    font-size: 0.8rem; font-weight: 600; white-space: nowrap;
+  }
+  .tag--free { background: #e6f7ee; color: #16a34a; }
+
+  /* Steps (how it works) */
+  .steps {
+    list-style: none; padding: 0; margin: 0;
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem;
+  }
+  .step { background: #fff; border: 1px solid #d6dfec; border-radius: 14px; padding: 1.25rem; }
+  .step__num { color: #9a7431; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.1em; }
+  .step h3 { font-size: 1.02rem; margin: 0.4rem 0; }
+  .step p { color: #4a5670; font-size: 0.9rem; line-height: 1.55; margin: 0; }
+
+  /* How it works: five steps in one row on desktop */
+  .steps--five { grid-template-columns: repeat(5, 1fr); }
+  @media (max-width: 1100px) {
+    .steps--five { grid-template-columns: repeat(3, 1fr); }
+  }
+  @media (max-width: 700px) {
+    .steps--five { grid-template-columns: 1fr; }
+  }
+
+  /* Money flow: curved track with icon circles */
+  .flow {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0;
+    margin-top: 1rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 120' preserveAspectRatio='none'%3E%3Cpath d='M125 60 C200 115 300 115 375 60 C450 5 550 5 625 60' fill='none' stroke='%231b2a4a' stroke-width='2.5'/%3E%3Cpath d='M625 60 C680 95 720 100 760 100' fill='none' stroke='%231b2a4a' stroke-width='2.5'/%3E%3Cpath d='M760 100 C800 100 840 85 875 60' fill='none' stroke='%23b8bfcc' stroke-width='2' stroke-dasharray='4 6'/%3E%3C/svg%3E");
+    background-size: 100% 120px;
+    background-position: center top;
+    background-repeat: no-repeat;
+  }
+  .flow .step {
+    background: transparent;
+    border: none;
+    padding: 2rem 0.75rem 0;
+    text-align: center;
+  }
+  .flow__icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 56px;
+    height: 56px;
+    margin: 0 auto 1rem;
+    border-radius: 50%;
+    background: #ffffff;
+    border: 2px solid #1b2a4a;
+    color: #1b2a4a;
+  }
+  .flow__icon svg { width: 26px; height: 26px; }
+  .flow .step__num { display: block; color: #1b2a4a; }
+  @media (max-width: 700px) {
+    .flow { grid-template-columns: 1fr; background-image: none; }
+    .flow .step { text-align: left; padding: 0 0 1.5rem; }
+    .flow__icon { margin: 0 0 0.75rem; }
+  }
+
+  /* Expert powers: compact grid with no gaps between cards */
+  .powers {
+    list-style: none; padding: 0; margin: 0;
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 0;
+    background: #fff; border: 1px solid #d6dfec; border-radius: 14px; overflow: hidden;
+  }
+  .power {
+    padding: 0.9rem 1.2rem;
+    border-bottom: 1px solid #d6dfec;
+  }
+  .power:nth-child(odd) { border-right: 1px solid #d6dfec; }
+  .power:nth-last-child(-n+2) { border-bottom: none; }
+  .power h3 { font-size: 1rem; margin: 0.2rem 0; }
+  .power p { color: #4a5670; font-size: 0.88rem; line-height: 1.45; margin: 0; }
+
+  /* Trust */
+  .trust-grid {
+    list-style: none; padding: 0; margin: 0;
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.25rem;
+  }
+  .trust h3 { font-size: 1rem; margin: 0 0 0.35rem; }
+  .trust p { color: #4a5670; font-size: 0.9rem; line-height: 1.55; margin: 0; }
+
+  /* Receipts */
+  .receipts { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; align-items: center; }
+  .receipts ul { list-style: none; padding: 0; margin: 0; }
+  .receipt-item {
+    background: #fff; border: 1px solid #d6dfec; border-radius: 12px;
+    padding: 0.9rem 1rem; margin-bottom: 0.6rem;
+  }
+  .receipt-item h3 { font-size: 0.98rem; margin: 0 0 0.2rem; }
+  .receipt-item p { color: #4a5670; font-size: 0.88rem; margin: 0; }
+
+  /* Final CTA */
+  .cta { background: #1b2a4a; color: #fff; padding: 3rem 0; text-align: center; }
+  .cta h2 {
+    font-family: 'Playfair Display', Georgia, serif; color: #fff;
+    font-size: clamp(1.7rem, 3vw, 2.2rem); margin: 0 0 0.6rem;
+  }
+  .cta p { color: rgba(255, 255, 255, 0.8); margin: 0 0 1.5rem; }
+
+  /* Responsive */
+  @media (max-width: 900px) {
+    .receipts, .trust-grid { grid-template-columns: 1fr; }
+  }
+</style>

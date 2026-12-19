@@ -1,6 +1,7 @@
 ---
 import '../styles/global.css';
 import ChatWidget from '../components/ChatWidget.astro';
+import AffiliateTracker from '../components/AffiliateTracker.astro';
 const { 
   title = 'ThesisArcPro', 
   description = 'Expert academic writing and research support for high school, college, Masters and PhD students. Essays, dissertations, research papers, editing and more.',
@@ -99,18 +100,7 @@ const fullTitle = title.includes('ThesisArcPro') ? title : `${title} | ThesisArc
     )}
   </head>
   <body>
-    <!-- Referral capture: saves ?ref=CODE from the URL into a cookie so it
-         survives navigation until the person actually signs up. Runs on
-         every page since referral links may point anywhere on the site. -->
-    <script is:inline>
-      (function () {
-        var params = new URLSearchParams(window.location.search);
-        var ref = params.get('ref');
-        if (ref) {
-          document.cookie = 'ref_code=' + encodeURIComponent(ref) + ';path=/;max-age=' + (60 * 60 * 24 * 30);
-        }
-      })();
-    </script>
+    <AffiliateTracker />
     <slot />
     {showPixel && (
       <div id="cookie-banner" class="cookie-banner" style="display:none" role="dialog" aria-label="Cookie consent">
